@@ -6,7 +6,7 @@
 - The help is free while we get started. We volunteer with our first businesses to learn what they need.
 - The site's job is to explain what we do and get owners to contact us or book a call.
 - Contact email: business@settlhere.com
-- Booking link (Calendly): https://calendly.com/business-settlhere/30min
+- Booking link (Google Calendar appointment schedule): https://calendar.app.google/bDc757uya2mt2oex5
 - The domain is registered on Squarespace. The site is hosted elsewhere and the domain points to it with DNS records.
 
 ## Chat answer rules
@@ -61,7 +61,7 @@ settl/
 │   │   ├── ui/            Button, PhotoPlaceholder, CheckList
 │   │   └── sections/      Hero, HelpGrid, FreeBanner, ContactSection, ServicesList
 │   ├── data/
-│   │   ├── site.ts        name, email, Calendly link, nav links
+│   │   ├── site.ts        name, email, booking link, nav links
 │   │   ├── audiences.ts   audience versions for /for/[audience]
 │   │   ├── services.ts    the services checklist
 │   │   └── team.ts        the two team members
@@ -228,5 +228,4 @@ settl/
 - Real photos: home hero, services banner, about photo, two headshots, contact photo.
 - Team names and bios.
 - Analytics tool (discuss later).
-- Rename the Calendly event to something like "Settl intro call".
 - Decide whether to name a service area for local SEO (site copy currently names no location).
