@@ -1,0 +1,12 @@
+node_modules
+dist
+.astro
+.git
+.github
+.vercel
+.env
+.env.*
+npm-debug.log*
+.DS_Store
+artifacts
+plan.md
