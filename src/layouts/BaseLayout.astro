@@ -34,7 +34,10 @@ const {
 } = Astro.props;
 
 const siteUrl = Astro.site ?? new URL(site.url);
-const canonical = new URL(Astro.url.pathname, siteUrl).href;
+// Pages build to .html files, but Vercel serves them without .html.
+// Match the clean URLs used in the sitemap.
+const cleanPath = Astro.url.pathname.replace(/\.html$/, "");
+const canonical = new URL(cleanPath, siteUrl).href;
 
 const jsonLd = {
   "@context": "https://schema.org",
