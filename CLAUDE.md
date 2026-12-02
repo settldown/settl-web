@@ -41,7 +41,7 @@
 - No React, Vue or other UI framework. Use Astro components and small vanilla `<script>` blocks.
 - Fonts: Manrope (headings) and Nunito Sans (body), self-hosted with Fontsource. No Google Fonts requests.
 - Sitemap: `@astrojs/sitemap`.
-- Hosting: Vercel. Connect the Squarespace domain with the DNS records Vercel provides.
+- Hosting: prod on AWS (EC2 + Docker, host nginx handles TLS and redirects). Staging on Vercel. Details in `DEPLOYMENT.md`.
 - Form handling: Google Apps Script web app that saves each message to a Google Sheet and emails a copy. Details in the Forms section.
 - Analytics: not decided yet. Do not add any tracking script until we choose one.
 - Do not add a new dependency without asking first.
@@ -203,7 +203,9 @@ settl/
 
 ## Environments
 
-- Prod: the `main` branch, deployed by Vercel to settlhere.com. Public.
+- Prod: the `main` branch, deployed by GitHub Actions to AWS EC2 (Docker) at settlhere.com. Public.
+- Prod host nginx config is in `deploy/nginx/`. It is not applied automatically: copy changes to the server and reload nginx.
+- `www.settlhere.com` redirects to `settlhere.com`. Always use the bare domain in links and Search Console.
 - Staging: the `staging` branch, deployed by Vercel to its branch URL. Behind Vercel login (Deployment Protection).
 - Both use the same Apps Script form. Each message is tagged with the site it came from: staging emails start with "[Staging]".
 - Staging and local builds add `noindex` so search engines skip them.
