@@ -8,6 +8,7 @@
 - Contact email: business@settlhere.com
 - Booking link (Calendly): https://calendly.com/business-settlhere/30min
 - The domain is registered on Squarespace. The site is hosted elsewhere and the domain points to it with DNS records.
+- Prod runs on our own AWS EC2 server (Docker + nginx). Staging runs on Vercel.
 
 ## Chat answer rules
 
@@ -41,7 +42,7 @@
 - No React, Vue or other UI framework. Use Astro components and small vanilla `<script>` blocks.
 - Fonts: Manrope (headings) and Nunito Sans (body), self-hosted with Fontsource. No Google Fonts requests.
 - Sitemap: `@astrojs/sitemap`.
-- Hosting: Vercel. Connect the Squarespace domain with the DNS records Vercel provides.
+- Hosting: prod on AWS EC2 (Docker container behind nginx), staging on Vercel. Details in the Production deploys section.
 - Form handling: Google Apps Script web app that saves each message to a Google Sheet and emails a copy. Details in the Forms section.
 - Analytics: not decided yet. Do not add any tracking script until we choose one.
 - Do not add a new dependency without asking first.
@@ -50,10 +51,21 @@
 
 ```
 settl/
+├── .github/workflows/
+│   ├── check.yml          type check, Prettier and build on PRs and staging
+│   └── deploy.yml         prod deploy on every merge to main
 ├── apps-script/          git-ignored local copy of the form handler (Code.gs)
+├── deploy/
+│   ├── deploy.env.example config for /etc/settl/deploy.env on the server
+│   └── nginx/settl.conf   reference copy of the server's nginx site config
+├── docker/
+│   └── nginx.conf         nginx config baked into the image (clean URLs, caching)
 ├── public/
 │   ├── favicon.svg
+│   ├── settl-mark.svg
 │   └── robots.txt
+├── scripts/
+│   └── deploy.sh          runs on the server; swaps in a new container
 ├── src/
 │   ├── assets/            images Astro should optimize
 │   ├── components/
@@ -78,9 +90,12 @@ settl/
 │   └── styles/
 │       ├── tokens.css     colors, fonts, spacing, sizes
 │       └── global.css     reset, base elements, .container, .button
+├── .dockerignore
 ├── .env.example
 ├── CLAUDE.md              rules for working on the code
+├── DEPLOYMENT.md          prod setup, cutover and rollback steps
 ├── DESIGN.md              page sections and copy
+├── Dockerfile             builds the site and packs it into an nginx image
 ├── astro.config.mjs
 ├── package.json
 └── tsconfig.json
@@ -191,6 +206,11 @@ settl/
 
 - Keep secrets and endpoints in `.env`. Never commit `.env`.
 - Keep `.env.example` up to date with every variable name and no real values.
+- Build-time variables: `PUBLIC_FORM_ENDPOINT`, `DISTRIBUTION_DOMAIN_NAME`, `VERCEL_ENV`. All are optional, so local builds work without a `.env`.
+- Staging gets these from the Vercel dashboard. Vercel sets `VERCEL_ENV` itself.
+- Prod gets them from the `PROD_ENV_FILE` secret in the GitHub `production` environment. It must include `VERCEL_ENV=production`, or every page gets `noindex`.
+- Values used by the site end up in the public HTML and JS. Never put real secret keys in them.
+- Nothing secret lives on the EC2 server. Its old build `.env` is no longer used.
 
 ## Checks before finishing a task
 
@@ -200,13 +220,48 @@ settl/
 - Format with Prettier (with `prettier-plugin-astro`).
 - Look for repeated markup or CSS you added, and move it into a shared component or token.
 - If you add a test, it follows the 400-line limit like every other file.
+- If you changed `Dockerfile`, `docker/nginx.conf` or `astro.config.mjs` build settings, test the image locally: `docker build --secret id=env,src=.env.production -t settl:local .`, then `docker run --rm -p 8080:8080 settl:local` and check a few pages.
+- If you changed `scripts/deploy.sh`, run `bash -n scripts/deploy.sh` and remind me to copy it to the server.
 
 ## Environments
 
-- Prod: the `main` branch, deployed by Vercel to settlhere.com. Public.
+- Prod: the `main` branch, deployed by GitHub Actions to our EC2 server at settlhere.com. Public.
 - Staging: the `staging` branch, deployed by Vercel to its branch URL. Behind Vercel login (Deployment Protection).
 - Both use the same Apps Script form. Each message is tagged with the site it came from: staging emails start with "[Staging]".
 - Staging and local builds add `noindex` so search engines skip them.
+
+## Production deploys
+
+- Every merge to `main` runs `.github/workflows/deploy.yml`:
+  - Check: `astro check` and Prettier.
+  - Build: builds the Docker image and pushes it to AWS ECR (repo `settl`, us-east-2), tagged with the commit SHA.
+  - Deploy: tells the server, through AWS SSM (no SSH), to run `/opt/settl/deploy.sh <sha>`.
+- `deploy.sh` starts the new container in the free slot (port 8081 or 8082), checks it, points nginx at it, then removes the old one. If any check fails, the live site keeps running.
+- The image is the built site plus a small nginx. `docker/nginx.conf` serves it. Keep its rules in line with `build.format: "file"` and `trailingSlash: "never"` in `astro.config.mjs`.
+- `/about.html` and `/about/` redirect to `/about`, the same as Vercel's clean URLs on staging.
+- The build fails on purpose if `dist/index.html` has `noindex`.
+- Each build writes its commit SHA to `/version.txt`. `deploy.sh` checks the live site serves that SHA. Check by hand with `curl https://settlhere.com/version.txt`.
+- Rollback: Actions, "Deploy production", Run workflow, set `rollback_tag` to an older commit SHA. Or on the server: `sudo /opt/settl/deploy.sh "$(cat /var/lib/settl/previous_tag)"`.
+- ECR tags are immutable. Re-running a workflow reuses the image already built for that commit.
+
+### On the server
+
+- The server needs only Docker, the AWS CLI, the SSM agent and nginx. No Node, no repo, no `.env`.
+- `/opt/settl/deploy.sh` is a copy of `scripts/deploy.sh`. The workflow does not update it. After changing `scripts/deploy.sh`, copy it to the server again.
+- `/etc/settl/deploy.env` holds `IMAGE_REPO`, `AWS_REGION` and `VERIFY_HOST`. Nothing secret.
+- Host nginx (`/etc/nginx/conf.d/settl.conf`) handles HTTPS (Certbot) and forwards traffic to the container. `deploy.sh` only rewrites `/etc/nginx/settl-upstream.conf`. Never let a script rewrite `settl.conf`.
+- If you edit `settl.conf` on the server, update `deploy/nginx/settl.conf` in the repo too.
+- Container ports are bound to `127.0.0.1` only. Never publish them on `0.0.0.0`.
+- `/var/www/settl` is the old pre-Docker build. Nothing writes to it anymore.
+
+### AWS access
+
+- GitHub signs in to AWS with OIDC. No AWS keys are stored in GitHub.
+- Role `settl-github-deploy`: can push to the `settl` ECR repo and send SSM commands to our one instance.
+- Its trust policy only accepts `repo:settldown@359101107/settl-web@1465287625:environment:production`. Our org's tokens include the org and repo IDs. If the repo is renamed, update the name part.
+- Role `settl-ec2` is attached to the server. It lets the SSM agent receive commands and lets `deploy.sh` pull from ECR.
+- GitHub `production` environment: restricted to `main`. Variables `AWS_REGION`, `AWS_DEPLOY_ROLE_ARN`, `EC2_INSTANCE_ID`. Secret `PROD_ENV_FILE`.
+- Full setup steps are in `DEPLOYMENT.md`.
 
 ## Git
 
@@ -214,12 +269,13 @@ settl/
 - Every feature or fix gets its own branch from `main` (for example `add-socials`).
 - To test, open a PR from the feature branch to `staging`. Merge it once the check passes. Vercel deploys staging on every merge.
 - Open a PR from the feature branch to `main` only after the change is approved on staging.
-- Merge to `main` only through that PR. Prod updates when it merges.
+- Merge to `main` only through that PR. Prod updates when it merges: the deploy workflow runs automatically.
 - GitHub enforces this on `main`: a PR, 1 approval from the other co-founder, and the "Type check and build" check must pass. Squash merge only.
 - GitHub enforces this on `staging`: a PR and the "Type check and build" check. No approval needed.
 - `main` and `staging` cannot be force-pushed or deleted.
 - Feature branches are not deleted automatically, because each one has a PR to `staging` and then one to `main`. Delete the branch after its `main` PR merges.
 - The check lives in `.github/workflows/check.yml`. It runs `astro check`, Prettier and the build.
+- The prod deploy lives in `.github/workflows/deploy.yml`. Do not change its trigger, environment or AWS steps without asking.
 - Small commits, one change each, with a clear message (for example "Add services checklist component").
 - Do not commit build output (`dist/`), `node_modules/` or `.env`.
 

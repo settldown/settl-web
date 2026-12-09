@@ -89,6 +89,20 @@ if ! $healthy; then
   die "candidate failed health check; live site untouched"
 fi
 
+# The build stamps its commit SHA into /version.txt. Images built before that
+# change don't have it; for those we fall back to a plain 200 check.
+EXPECT_VERSION="$(curl -fsS --max-time 2 "http://127.0.0.1:$NEW_PORT/version.txt" 2>/dev/null | tr -d '[:space:]' || true)"
+if [[ -n "$EXPECT_VERSION" && "$EXPECT_VERSION" != "unknown" ]]; then
+  if [[ "$EXPECT_VERSION" != "$IMAGE_TAG"* ]]; then
+    remove_candidate
+    die "candidate reports version $EXPECT_VERSION, expected $IMAGE_TAG; live site untouched"
+  fi
+  log "candidate is serving build $EXPECT_VERSION"
+else
+  EXPECT_VERSION=""
+  log "WARNING: image has no version.txt; can't verify which build nginx serves"
+fi
+
 # ---- 4. Flip nginx upstream ---------------------------------------------
 BACKUP="$(mktemp)"
 HAD_UPSTREAM=false
@@ -110,14 +124,20 @@ if ! nginx -t 2>"$STATE_DIR/nginx-test.log"; then
 fi
 systemctl reload nginx
 
-# ---- 5. Verify through nginx (optional) ---------------------------------
+# ---- 5. Verify the live site serves this build ---------------------------
 if [[ -n "$VERIFY_HOST" ]]; then
   log "verifying https://$VERIFY_HOST/ via local nginx"
   ok=false
+  live=""
   for _ in $(seq 1 10); do
     if curl -fsS -o /dev/null --max-time 5 \
          --resolve "$VERIFY_HOST:443:127.0.0.1" "https://$VERIFY_HOST/"; then
-      ok=true; break
+      if [[ -z "$EXPECT_VERSION" ]]; then ok=true; break; fi
+      # A 200 alone isn't enough: nginx could still be serving something else
+      # (e.g. an old root folder). Check it returns *this* build's version.
+      live="$(curl -fsS --max-time 5 --resolve "$VERIFY_HOST:443:127.0.0.1" \
+                "https://$VERIFY_HOST/version.txt" 2>/dev/null | tr -d '[:space:]' || true)"
+      if [[ "$live" == "$EXPECT_VERSION" ]]; then ok=true; break; fi
     fi
     sleep 1
   done
@@ -125,8 +145,12 @@ if [[ -n "$VERIFY_HOST" ]]; then
     restore_upstream
     nginx -t && systemctl reload nginx
     remove_candidate
+    if [[ -n "$EXPECT_VERSION" ]]; then
+      die "https://$VERIFY_HOST/ serves version '${live:-none}', expected $EXPECT_VERSION. Is the host nginx config proxying to settl_app? Reverted to previous container"
+    fi
     die "post-switch check failed; reverted to previous container"
   fi
+  log "https://$VERIFY_HOST/ is serving $EXPECT_VERSION"
 fi
 
 # ---- 6. Record state, retire old slot, prune ----------------------------
