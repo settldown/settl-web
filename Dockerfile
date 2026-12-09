@@ -22,6 +22,11 @@ RUN if grep -q 'name="robots" content="noindex"' dist/index.html; then \
       exit 1; \
     fi
 
+# Stamp the build with its commit so deploy.sh can confirm which build the
+# live site is actually serving (served at /version.txt).
+ARG GIT_SHA=unknown
+RUN echo "$GIT_SHA" > dist/version.txt
+
 # ---------- Stage 2: serve dist/ ----------
 # Unprivileged nginx: runs as a non-root user and listens on 8080.
 FROM nginxinc/nginx-unprivileged:1.27-alpine AS runner
