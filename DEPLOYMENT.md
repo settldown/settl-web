@@ -1,174 +1,93 @@
-# Production deploys (EC2 + Docker)
+# Production deploys (Cloudflare Pages)
 
-Flow: push to `main` → GitHub Actions runs checks → builds the image with the
-prod env file → pushes `settl:<sha>` to ECR → tells the EC2 host (via AWS SSM,
-no SSH) to run `/opt/settl/deploy.sh <sha>` → new container starts in the idle
-slot, is health-checked, nginx is flipped to it and reloaded.
+Flow: merge to `main` → GitHub Actions runs `astro check` and Prettier →
+builds the site with the prod env file → checks for `noindex` → writes
+`dist/version.txt` → uploads `dist/` to Cloudflare Pages → checks the new
+deploy serves this commit's `version.txt`.
 
-Replace `<ACCOUNT_ID>`, `<REGION>`, `<INSTANCE_ID>`, `<ORG>/<REPO>` below.
+There is no server. Cloudflare serves the files, handles HTTPS, and turns
+`/about.html` and `/about/` into `/about` on its own.
 
-## 1. AWS (one time)
+Staging stays on Vercel (`staging` branch). Team photos stay on our S3 bucket
+behind CloudFront (`DISTRIBUTION_DOMAIN_NAME`).
 
-**ECR repository**
+## 1. Cloudflare (one time)
 
-```bash
-aws ecr create-repository --repository-name settl --region <REGION>
-# keep the last 20 images
-aws ecr put-lifecycle-policy --repository-name settl --region <REGION> \
-  --lifecycle-policy-text '{"rules":[{"rulePriority":1,"selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":20},"action":{"type":"expire"}}]}'
-```
-
-**EC2 instance role** (attach to the instance): managed policies
-`AmazonSSMManagedInstanceCore` and `AmazonEC2ContainerRegistryReadOnly`.
-Check the instance shows up as Online in Systems Manager → Fleet Manager
-(the SSM agent is preinstalled on Amazon Linux and Ubuntu AMIs; it only needs
-outbound HTTPS).
-
-**GitHub OIDC provider**: IAM → Identity providers → add OpenID Connect,
-URL `https://token.actions.githubusercontent.com`, audience `sts.amazonaws.com`.
-
-**Deploy role** (e.g. `settl-github-deploy`), trust policy:
-
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Effect": "Allow",
-      "Principal": {
-        "Federated": "arn:aws:iam::<ACCOUNT_ID>:oidc-provider/token.actions.githubusercontent.com"
-      },
-      "Action": "sts:AssumeRoleWithWebIdentity",
-      "Condition": {
-        "StringEquals": {
-          "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-          "token.actions.githubusercontent.com:sub": "repo:<ORG>/<REPO>:environment:production"
-        }
-      }
-    }
-  ]
-}
-```
-
-Permissions policy:
-
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Effect": "Allow",
-      "Action": "ecr:GetAuthorizationToken",
-      "Resource": "*"
-    },
-    {
-      "Effect": "Allow",
-      "Action": [
-        "ecr:BatchCheckLayerAvailability",
-        "ecr:InitiateLayerUpload",
-        "ecr:UploadLayerPart",
-        "ecr:CompleteLayerUpload",
-        "ecr:PutImage",
-        "ecr:BatchGetImage",
-        "ecr:GetDownloadUrlForLayer",
-        "ecr:DescribeImages"
-      ],
-      "Resource": "arn:aws:ecr:<REGION>:<ACCOUNT_ID>:repository/settl"
-    },
-    {
-      "Effect": "Allow",
-      "Action": "ssm:SendCommand",
-      "Resource": [
-        "arn:aws:ec2:<REGION>:<ACCOUNT_ID>:instance/<INSTANCE_ID>",
-        "arn:aws:ssm:<REGION>::document/AWS-RunShellScript"
-      ]
-    },
-    {
-      "Effect": "Allow",
-      "Action": ["ssm:GetCommandInvocation", "ssm:ListCommandInvocations"],
-      "Resource": "*"
-    }
-  ]
-}
-```
+1. Create a free Cloudflare account.
+2. Workers & Pages → Create → Pages → **Upload assets** (direct upload, not
+   Git). Name the project (for example `settl`). Upload any folder once to
+   create it; the production branch is `main`.
+3. My Profile → API Tokens → Create token → Custom token:
+   - Permission: Account → **Cloudflare Pages** → Edit.
+   - Account resources: only our account.
+4. Note the **Account ID** (shown on the Workers & Pages overview page).
 
 ## 2. GitHub (one time)
 
-Settings → Environments → create `production`, set deployment branches to
-`main` only (optionally add yourself as a required reviewer).
+Settings → Environments → `production` (deployment branches: `main` only).
 
-In that environment add:
+- Variables:
+  - `CLOUDFLARE_ACCOUNT_ID`
+  - `CLOUDFLARE_PAGES_PROJECT` (for example `settl`)
+- Secrets:
+  - `CLOUDFLARE_API_TOKEN`
+  - `PROD_ENV_FILE`, the env file used for the production build:
 
-- Variables: `AWS_REGION`, `AWS_DEPLOY_ROLE_ARN`, `EC2_INSTANCE_ID`
-- Secret: `PROD_ENV_FILE`, the env file used for the production build:
+    ```
+    PUBLIC_FORM_ENDPOINT=https://script.google.com/macros/s/.../exec
+    DISTRIBUTION_DOMAIN_NAME=abc123.cloudfront.net
+    VERCEL_ENV=production
+    ```
 
-  ```
-  PUBLIC_FORM_ENDPOINT=https://script.google.com/macros/s/.../exec
-  DISTRIBUTION_DOMAIN_NAME=abc123.cloudfront.net
-  VERCEL_ENV=production
-  ```
+    `VERCEL_ENV=production` is required: without it every page gets
+    `noindex` and the form's `returnTo` points at localhost. The deploy fails
+    on purpose if it's missing.
 
-  `VERCEL_ENV=production` is required: without it every page gets
-  `noindex` and the form's `returnTo` points at localhost. The Docker build
-  fails on purpose if it's missing.
+## 3. First deploy and checks
 
-## 3. EC2 host (one time)
+Merge to `main`. The site appears at `https://<project>.pages.dev`. Check:
 
-```bash
-# Docker (Amazon Linux 2023: sudo dnf install -y docker; Ubuntu: see docs.docker.com)
-sudo systemctl enable --now docker
-aws --version   # preinstalled on AL2023; Ubuntu: sudo snap install aws-cli --classic
+- Every page loads, and `/about.html` and `/about/` redirect to `/about`.
+- The form sends a real message (row in the Sheet, email arrives).
+- `https://<project>.pages.dev/version.txt` shows the commit SHA.
+- View source on the home page: no `noindex`.
+- The About page shows the team photos (if `DISTRIBUTION_DOMAIN_NAME` is
+  wrong the build still passes but shows placeholders).
 
-sudo mkdir -p /opt/settl /etc/settl
-sudo install -m 750 scripts/deploy.sh /opt/settl/deploy.sh
-sudo install -m 644 deploy/deploy.env.example /etc/settl/deploy.env
-sudo nano /etc/settl/deploy.env    # fill in IMAGE_REPO / AWS_REGION
-```
+## 4. Domain cutover
 
-If you change `scripts/deploy.sh` in the repo later, re-copy it to the host.
+1. Cloudflare → Add a site → `settlhere.com` (Free plan). Cloudflare scans the
+   current DNS records.
+2. **Compare every record with Squarespace's DNS list before going on.**
+   Email records (MX, SPF/DKIM TXT, Google verification TXT) must all be
+   there or email to business@settlhere.com stops.
+3. Pages project → Custom domains → add `settlhere.com` and
+   `www.settlhere.com`. Cloudflare will replace the old A records that point
+   at EC2.
+4. Squarespace → Domains → settlhere.com → DNS → Nameservers → use custom
+   nameservers → the two Cloudflare gives you. The domain stays registered
+   at Squarespace.
+5. Wait for Cloudflare to show the site as Active (usually under an hour).
+6. Check `curl https://settlhere.com/version.txt`, the form, and email.
 
-## 4. Cutover (zero downtime)
+## 5. Shut down AWS (after a week with no problems)
 
-1. Merge the workflow to `main` (or run it manually). The first deploy starts
-   `settl-8081` and writes `/etc/nginx/settl-upstream.conf`. Your live site is
-   still served from the old dist folder because the site config doesn't use
-   that file yet.
-2. Check it: `curl -I http://127.0.0.1:8081/`
-3. Edit your site config to match `deploy/nginx/settlhere.com.conf`, then
-   `sudo nginx -t && sudo systemctl reload nginx`.
-4. If certbot renews with `--webroot`, keep a
-   `location /.well-known/acme-challenge/` block pointing at that webroot.
-   With the `--nginx` plugin nothing changes.
-
-Keep the old dist folder around for a while as a manual fallback.
-
-Note: the photos are fetched from CloudFront during the build, so if
-`DISTRIBUTION_DOMAIN_NAME` is wrong the build still succeeds but the team
-section shows placeholders. Check the About page after the first deploy.
+- Stop, then terminate, the EC2 instance. Release its Elastic IP.
+- Delete the `settl` ECR repo and the `settl-github-deploy` and `settl-ec2`
+  IAM roles.
+- Remove the old GitHub `production` variables `AWS_REGION`,
+  `AWS_DEPLOY_ROLE_ARN` and `EC2_INSTANCE_ID`.
+- Keep the S3 bucket and CloudFront distribution that serve the photos.
 
 ## Rollback
 
-- GitHub: Actions → Deploy production → Run workflow → `rollback_tag` = SHA.
-- On the host: `sudo /opt/settl/deploy.sh "$(cat /var/lib/settl/previous_tag)"`
-
-## Testing failure modes
-
-- Bad tag: `sudo /opt/settl/deploy.sh deadbeef` → fails at pull, site untouched.
-- Broken nginx config:
-  `echo 'bogus;' | sudo tee /etc/nginx/conf.d/zz-test.conf`, run a deploy,
-  watch it abort with the upstream reverted, then
-  `sudo rm /etc/nginx/conf.d/zz-test.conf`.
-- Local image test (put the three prod values in a local `.env.production`):
-  `docker build --secret id=env,src=.env.production -t settl:local . && docker run --rm -p 8080:8080 settl:local`
-  then open http://localhost:8080/about and http://localhost:8080/about.html
-  (the second should redirect to the first).
+Cloudflare → Workers & Pages → project → Deployments → pick an older
+deploy → **Rollback to this deployment**. It's instant. Then fix `main`,
+since the next merge deploys again.
 
 ## Security notes
 
-- SSH (22) is no longer needed for deploys; close it or limit it to your IP.
-  Use Session Manager for a shell.
-- The deploy role can run root commands on the instance via SSM. That's the
-  same trust level an SSH deploy key would have; it's gated by the
-  `production` environment's branch rule.
+- The Cloudflare token can only edit Pages in our account. Rotate it if it
+  leaks.
 - Anything in `PROD_ENV_FILE` that the site uses ends up in the built HTML/JS.
-  Don't put real secrets (private API keys, AWS secret keys) in it.
+  Don't put real secrets in it.
