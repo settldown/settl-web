@@ -73,4 +73,5 @@
   --border-rule: 2px;
   --focus-ring: 3px;
   --cursor-width: 0.06em;
+  --duration-fade: 300ms;
 }
