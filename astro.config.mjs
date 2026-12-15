@@ -6,7 +6,8 @@ export default defineConfig({
   site: "https://settlhere.com",
   output: "static",
   trailingSlash: "never",
-  build: { format: "file" },
+  // Put CSS inside each page, so it does not block the first paint.
+  build: { format: "file", inlineStylesheets: "always" },
   integrations: [sitemap({ filter: (page) => !page.includes("/thanks") })],
   // Team photos come from our CloudFront distribution.
   image: {
