@@ -8,6 +8,7 @@
 - Contact email: business@settlhere.com
 - Booking link (Calendly): https://calendly.com/business-settlhere/30min
 - The domain is registered on Squarespace. The site is hosted elsewhere and the domain points to it with DNS records.
+- Prod runs on Cloudflare Pages (no server). Staging runs on Vercel.
 
 ## Chat answer rules
 
@@ -41,7 +42,7 @@
 - No React, Vue or other UI framework. Use Astro components and small vanilla `<script>` blocks.
 - Fonts: Manrope (headings) and Nunito Sans (body), self-hosted with Fontsource. No Google Fonts requests.
 - Sitemap: `@astrojs/sitemap`.
-- Hosting: Vercel. Connect the Squarespace domain with the DNS records Vercel provides.
+- Hosting: prod on Cloudflare Pages, staging on Vercel. Details in the Production deploys section.
 - Form handling: Google Apps Script web app that saves each message to a Google Sheet and emails a copy. Details in the Forms section.
 - Analytics: not decided yet. Do not add any tracking script until we choose one.
 - Do not add a new dependency without asking first.
@@ -50,9 +51,14 @@
 
 ```
 settl/
+├── .github/workflows/
+│   ├── check.yml          type check, Prettier and build on PRs and staging
+│   └── deploy.yml         prod deploy on every merge to main
 ├── apps-script/          git-ignored local copy of the form handler (Code.gs)
 ├── public/
+│   ├── _headers           Cloudflare Pages cache headers
 │   ├── favicon.svg
+│   ├── settl-mark.svg
 │   └── robots.txt
 ├── src/
 │   ├── assets/            images Astro should optimize
@@ -80,6 +86,7 @@ settl/
 │       └── global.css     reset, base elements, .container, .button
 ├── .env.example
 ├── CLAUDE.md              rules for working on the code
+├── DEPLOYMENT.md          prod setup, cutover and rollback steps
 ├── DESIGN.md              page sections and copy
 ├── astro.config.mjs
 ├── package.json
@@ -191,6 +198,10 @@ settl/
 
 - Keep secrets and endpoints in `.env`. Never commit `.env`.
 - Keep `.env.example` up to date with every variable name and no real values.
+- Build-time variables: `PUBLIC_FORM_ENDPOINT`, `DISTRIBUTION_DOMAIN_NAME`, `VERCEL_ENV`. All are optional, so local builds work without a `.env`.
+- Staging gets these from the Vercel dashboard. Vercel sets `VERCEL_ENV` itself.
+- Prod gets them from the `PROD_ENV_FILE` secret in the GitHub `production` environment. It must include `VERCEL_ENV=production`, or every page gets `noindex`.
+- Values used by the site end up in the public HTML and JS. Never put real secret keys in them.
 
 ## Checks before finishing a task
 
@@ -200,13 +211,31 @@ settl/
 - Format with Prettier (with `prettier-plugin-astro`).
 - Look for repeated markup or CSS you added, and move it into a shared component or token.
 - If you add a test, it follows the 400-line limit like every other file.
+- If you changed `astro.config.mjs` build settings or `public/_headers`, run `npm run build && npx astro preview` and check a few pages.
 
 ## Environments
 
-- Prod: the `main` branch, deployed by Vercel to settlhere.com. Public.
+- Prod: the `main` branch, deployed by GitHub Actions to Cloudflare Pages at settlhere.com. Public.
 - Staging: the `staging` branch, deployed by Vercel to its branch URL. Behind Vercel login (Deployment Protection).
 - Both use the same Apps Script form. Each message is tagged with the site it came from: staging emails start with "[Staging]".
 - Staging and local builds add `noindex` so search engines skip them.
+
+## Production deploys
+
+- Every merge to `main` runs `.github/workflows/deploy.yml`:
+  - Check: `astro check` and Prettier.
+  - Build: writes `PROD_ENV_FILE` to `.env.production` and runs `npm run build`.
+  - The build fails on purpose if `dist/index.html` has `noindex`.
+  - Writes the commit SHA to `dist/version.txt`.
+  - Uploads `dist/` to Cloudflare Pages with `wrangler-action`, then checks the new deploy serves that SHA.
+- Cloudflare Pages handles HTTPS and clean URLs: `/about.html` and `/about/` redirect to `/about`, the same as Vercel on staging. This matches `build.format: "file"` and `trailingSlash: "never"` in `astro.config.mjs`.
+- Cache headers live in `public/_headers`. Hashed files in `/_astro/` are cached for a year. Pages makes browsers recheck everything else.
+- Check which commit is live with `curl https://settlhere.com/version.txt`.
+- Rollback: Cloudflare dashboard, Workers & Pages, the project, Deployments, pick an older deploy, "Rollback to this deployment".
+- DNS for settlhere.com is on Cloudflare. The domain is still registered at Squarespace.
+- Team photos stay on our S3 bucket behind CloudFront (`DISTRIBUTION_DOMAIN_NAME`).
+- GitHub `production` environment: restricted to `main`. Variables `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_PAGES_PROJECT`. Secrets `CLOUDFLARE_API_TOKEN` (Pages edit only), `PROD_ENV_FILE`.
+- Full setup steps are in `DEPLOYMENT.md`.
 
 ## Git
 
@@ -214,12 +243,13 @@ settl/
 - Every feature or fix gets its own branch from `main` (for example `add-socials`).
 - To test, open a PR from the feature branch to `staging`. Merge it once the check passes. Vercel deploys staging on every merge.
 - Open a PR from the feature branch to `main` only after the change is approved on staging.
-- Merge to `main` only through that PR. Prod updates when it merges.
+- Merge to `main` only through that PR. Prod updates when it merges: the deploy workflow runs automatically.
 - GitHub enforces this on `main`: a PR, 1 approval from the other co-founder, and the "Type check and build" check must pass. Squash merge only.
 - GitHub enforces this on `staging`: a PR and the "Type check and build" check. No approval needed.
 - `main` and `staging` cannot be force-pushed or deleted.
 - Feature branches are not deleted automatically, because each one has a PR to `staging` and then one to `main`. Delete the branch after its `main` PR merges.
 - The check lives in `.github/workflows/check.yml`. It runs `astro check`, Prettier and the build.
+- The prod deploy lives in `.github/workflows/deploy.yml`. Do not change its trigger, environment or Cloudflare steps without asking.
 - Small commits, one change each, with a clear message (for example "Add services checklist component").
 - Do not commit build output (`dist/`), `node_modules/` or `.env`.
 

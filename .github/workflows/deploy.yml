@@ -1,0 +1,80 @@
+name: Deploy production
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Build and deploy to Cloudflare Pages
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+      - run: npx astro check
+      - run: npx prettier --check .
+
+      # Astro reads .env.production automatically during `astro build`.
+      - name: Write build-time env file
+        env:
+          PROD_ENV_FILE: ${{ secrets.PROD_ENV_FILE }}
+        run: printf '%s\n' "$PROD_ENV_FILE" > .env.production
+
+      - run: npm run build
+
+      # Safety net: refuse to ship a build that tells Google not to index the
+      # site (happens when VERCEL_ENV=production is missing from PROD_ENV_FILE).
+      - name: Check for noindex
+        run: |
+          if grep -q 'name="robots" content="noindex"' dist/index.html; then
+            echo "::error::dist/index.html has noindex: is VERCEL_ENV=production in PROD_ENV_FILE?"
+            exit 1
+          fi
+
+      # Stamp the build so anyone can see which commit is live.
+      - name: Write version.txt
+        run: echo "$GITHUB_SHA" > dist/version.txt
+
+      - name: Upload to Cloudflare Pages
+        id: pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          command: >-
+            pages deploy dist
+            --project-name=${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+            --branch=main
+            --commit-hash=${{ github.sha }}
+
+      # Make sure the new deploy is really serving this commit.
+      - name: Verify deploy
+        env:
+          DEPLOY_URL: ${{ steps.pages.outputs.deployment-url }}
+        run: |
+          set -euo pipefail
+          for _ in $(seq 1 12); do
+            LIVE=$(curl -fsS "$DEPLOY_URL/version.txt" || true)
+            if [[ "$LIVE" == "$GITHUB_SHA" ]]; then
+              echo "Deploy $DEPLOY_URL is serving $GITHUB_SHA"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::$DEPLOY_URL/version.txt shows '$LIVE', expected $GITHUB_SHA"
+          exit 1
