@@ -1,7 +1,7 @@
 import type { Link, SocialLink } from "./types";
 
 const email = "business@settlhere.com";
-const calendly = "https://calendly.com/business-settlhere/30min";
+const bookingUrl = "https://calendar.app.google/bDc757uya2mt2oex5";
 
 export const site = {
   name: "Settl",
@@ -11,7 +11,7 @@ export const site = {
     "Settl is two software engineers in New York and Virginia helping small businesses and nonprofits save time with AI. We work in person across the East Coast and remotely anywhere.",
   email,
   emailHref: `mailto:${email}`,
-  calendly,
+  bookingUrl,
   formEndpoint: import.meta.env.PUBLIC_FORM_ENDPOINT ?? "",
   nav: [
     { label: "Services", href: "/services" },
@@ -22,7 +22,7 @@ export const site = {
   navCta: { label: "Get in touch", href: "/contact" } satisfies Link,
   bookCall: {
     label: "Book a 30-minute call",
-    href: calendly,
+    href: bookingUrl,
     external: true,
   } satisfies Link,
   socials: [
