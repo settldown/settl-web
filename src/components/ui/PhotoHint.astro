@@ -1,0 +1,41 @@
+---
+import { getImage } from "astro:assets";
+import type { PhotoSlot } from "../../data/types";
+import { photoWidths, resolvePhoto } from "../../data/photo";
+
+interface Props {
+  photo?: PhotoSlot;
+  /** Must match the `sizes` of the photo on its page. */
+  sizes?: string;
+  /**
+   * preload: fetch now, for a photo at the top of this page.
+   * prefetch: fetch when the browser is idle, for a photo on another page.
+   */
+  mode?: "preload" | "prefetch";
+}
+
+const { photo, sizes = "100vw", mode = "prefetch" } = Astro.props;
+const { image } = await resolvePhoto(undefined, photo?.file);
+const built = await getImage({ ...image, widths: photoWidths, sizes });
+const srcset = built.srcSet.attribute;
+---
+
+{
+  mode === "preload" ? (
+    <link
+      rel="preload"
+      as="image"
+      imagesrcset={srcset}
+      imagesizes={sizes}
+      fetchpriority="high"
+    />
+  ) : (
+    <template data-photo-prefetch data-srcset={srcset} data-sizes={sizes} />
+  )
+}
+
+<script>
+  import { prefetchPhotos } from "../../scripts/photoPrefetch";
+
+  prefetchPhotos();
+</script>

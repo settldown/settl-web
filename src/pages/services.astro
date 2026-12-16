@@ -4,6 +4,8 @@ import PhotoBanner from "../components/sections/PhotoBanner.astro";
 import ServicesList from "../components/sections/ServicesList.astro";
 import Section from "../components/layout/Section.astro";
 import CtaBand from "../components/ui/CtaBand.astro";
+import PhotoHint from "../components/ui/PhotoHint.astro";
+import { bannerSizes } from "../data/photo";
 import {
   servicesBanner,
   servicesCta,
@@ -14,6 +16,12 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 ---
 
 <BaseLayout {...servicesMeta} tone="cream">
+  <PhotoHint
+    slot="head"
+    photo={servicesBanner}
+    sizes={bannerSizes}
+    mode="preload"
+  />
   <PhotoBanner photo={servicesBanner} />
   <IntroSplit {...servicesIntro} />
   <ServicesList />
