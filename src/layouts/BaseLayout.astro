@@ -9,8 +9,10 @@ import "../styles/global.css";
 import headingFont from "@fontsource/manrope/files/manrope-latin-500-normal.woff2?url";
 import Footer from "../components/layout/Footer.astro";
 import Nav from "../components/layout/Nav.astro";
+import PhotoHint from "../components/ui/PhotoHint.astro";
+import { bannerSizes } from "../data/photo";
 import { isProduction } from "../data/deploy";
-import { services } from "../data/services";
+import { services, servicesBanner } from "../data/services";
 import { site } from "../data/site";
 import type { Link, Tone } from "../data/types";
 import { cdnUrl } from "../data/cdn";
@@ -95,6 +97,8 @@ const jsonLd = {
       content="Settl logo: simple help for small businesses"
     />
     <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
+    <slot name="head" />
+    <PhotoHint photo={servicesBanner} sizes={bannerSizes} />
   </head>
   <body class={`tone-${tone}`}>
     <a class="skip-link" href="#main">{site.skipLink}</a>
