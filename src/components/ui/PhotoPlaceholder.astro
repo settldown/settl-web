@@ -2,7 +2,12 @@
 import { Image } from "astro:assets";
 import type { ImageMetadata } from "astro";
 import type { PhotoRatio } from "../../data/types";
-import { photoWidths, resolvePhoto } from "../../data/photo";
+import {
+  photoFormat,
+  photoWidths,
+  resolvePhoto,
+  splitSizes,
+} from "../../data/photo";
 
 interface Props {
   /** Describes the real photo that belongs here. */
@@ -24,7 +29,7 @@ const {
   file,
   alt = "",
   ratio = "square",
-  sizes = "(min-width: 1280px) 640px, (min-width: 768px) 50vw, 100vw",
+  sizes = splitSizes,
   eager = false,
 } = Astro.props;
 
@@ -36,6 +41,7 @@ const { image, isReal } = await resolvePhoto(localSrc, file);
     {...image}
     alt={isReal ? alt : ""}
     widths={photoWidths}
+    format={photoFormat}
     sizes={sizes}
     loading={eager ? "eager" : "lazy"}
     fetchpriority={eager ? "high" : undefined}
