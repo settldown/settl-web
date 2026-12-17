@@ -3,8 +3,15 @@ import type { ImageMetadata } from "astro";
 import placeholder from "../assets/placeholder.jpg";
 import { cdnUrl } from "./cdn";
 
-/** Widths Astro builds for every photo. */
-export const photoWidths = [400, 640, 960, 1280, 1920];
+/** Widths Astro builds for every photo. 800 suits most phones. */
+export const photoWidths = [400, 640, 800, 960, 1280, 1920];
+
+/** AVIF files are smaller than WebP for the same look. */
+export const photoFormat = "avif";
+
+/** Sizes for a photo in one column of a two-column layout. */
+export const splitSizes =
+  "(min-width: 1280px) 640px, (min-width: 768px) 50vw, 100vw";
 
 /** Sizes for the full-width banner photo. */
 export const bannerSizes = "(min-width: 1280px) 1280px, 100vw";

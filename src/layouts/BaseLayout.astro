@@ -7,6 +7,7 @@ import "@fontsource/nunito-sans/latin-700.css";
 import "../styles/tokens.css";
 import "../styles/global.css";
 import headingFont from "@fontsource/manrope/files/manrope-latin-500-normal.woff2?url";
+import bodyFont from "@fontsource/nunito-sans/files/nunito-sans-latin-400-normal.woff2?url";
 import Footer from "../components/layout/Footer.astro";
 import Nav from "../components/layout/Nav.astro";
 import PhotoHint from "../components/ui/PhotoHint.astro";
@@ -79,13 +80,17 @@ const jsonLd = {
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <link rel="sitemap" href="/sitemap-index.xml" />
-    <link
-      rel="preload"
-      href={headingFont}
-      as="font"
-      type="font/woff2"
-      crossorigin
-    />
+    {
+      [headingFont, bodyFont].map((font) => (
+        <link
+          rel="preload"
+          href={font}
+          as="font"
+          type="font/woff2"
+          crossorigin
+        />
+      ))
+    }
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content={site.name} />
     <meta property="og:title" content={title} />

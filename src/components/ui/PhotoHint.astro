@@ -1,7 +1,12 @@
 ---
 import { getImage } from "astro:assets";
 import type { PhotoSlot } from "../../data/types";
-import { photoWidths, resolvePhoto } from "../../data/photo";
+import {
+  photoFormat,
+  photoWidths,
+  resolvePhoto,
+  splitSizes,
+} from "../../data/photo";
 
 interface Props {
   photo?: PhotoSlot;
@@ -14,9 +19,14 @@ interface Props {
   mode?: "preload" | "prefetch";
 }
 
-const { photo, sizes = "100vw", mode = "prefetch" } = Astro.props;
+const { photo, sizes = splitSizes, mode = "prefetch" } = Astro.props;
 const { image } = await resolvePhoto(undefined, photo?.file);
-const built = await getImage({ ...image, widths: photoWidths, sizes });
+const built = await getImage({
+  ...image,
+  widths: photoWidths,
+  sizes,
+  format: photoFormat,
+});
 const srcset = built.srcSet.attribute;
 ---
 
